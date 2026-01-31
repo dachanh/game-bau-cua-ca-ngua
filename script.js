@@ -10,33 +10,8 @@ const mascots = [
 let bets = {};
 let balance = 1000;
 let isMuted = false;
-let player;
+const bgm = document.getElementById('bgm');
 const sfxShake = document.getElementById('sfx-shake');
-
-// YouTube API Callback
-function onYouTubeIframeAPIReady() {
-    player = new YT.Player('youtube-player', {
-        height: '0',
-        width: '0',
-        videoId: '0zjC_5UrUOQ',
-        playerVars: {
-            'playsinline': 1,
-            'loop': 1,
-            'playlist': '0zjC_5UrUOQ',
-            'controls': 0,
-            'autoplay': 1,
-            'mute': 1      // Start muted to allow autoplay
-        },
-        events: {
-            'onReady': onPlayerReady
-        }
-    });
-}
-
-function onPlayerReady(event) {
-    // Attempt to play (muted) immediately
-    event.target.playVideo();
-}
 
 document.addEventListener('DOMContentLoaded', () => {
     initGame();
@@ -49,14 +24,16 @@ function initGame() {
     renderBoard();
     updateBalanceDisplay();
 
-    document.getElementById('roll-btn').addEventListener('click', rollDice);
+    document.getElementById('roll-btn').addEventListener('click', () => {
+        startMusic();
+        rollDice();
+    });
     document.getElementById('reset-btn').addEventListener('click', resetBets);
     document.getElementById('mute-btn').addEventListener('click', toggleMute);
 
     // Unmute and play on first interaction (click or touch)
     const unlockAudio = () => {
         startMusic();
-        // Remove listeners after first interaction
         document.body.removeEventListener('click', unlockAudio);
         document.body.removeEventListener('touchstart', unlockAudio);
     };
@@ -66,13 +43,14 @@ function initGame() {
 }
 
 function startMusic() {
-    if (player && player.unMute) {
+    if (player && typeof player.playVideo === 'function') {
+        if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
+            player.playVideo();
+        }
+
         if (!isMuted) {
             player.unMute();
             player.setVolume(50);
-        }
-        if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
-            player.playVideo();
         }
     }
 }
@@ -231,20 +209,12 @@ function calculateWinnings(result) {
 function toggleMute() {
     isMuted = !isMuted;
 
-    // Mute YouTube layer
-    if (player && player.setVolume) {
-        if (isMuted) {
-            player.mute();
-        } else {
-            player.unMute();
-            if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
-                player.playVideo();
-            }
-        }
-    }
-
-    // Mute SFX
+    if (bgm) bgm.muted = isMuted;
     if (sfxShake) sfxShake.muted = isMuted;
+
+    if (!isMuted) {
+        startMusic();
+    }
 
     document.getElementById('mute-btn').textContent = isMuted ? '🔇' : '🔊';
 }
