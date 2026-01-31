@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bầu Cua Tết 2026</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div class="game-container">
+        <header>
+            <h1>Bầu Cua Tết 2026</h1>
+            <div class="user-info">
+                <span>Tiền cược: <span id="balance">1000</span>$</span>
+            </div>
+        </header>
+
+        <main>
+            <div class="board" id="betting-board">
+                <!-- Betting items will be generated here -->
+            </div>
+
+            <div class="dice-section">
+                <div class="bowl-plate">
+                    <div id="dice-container" class="dice-container">
+                        <!-- Dice will appear here -->
+                    </div>
+                    <div id="shaking-bowl" class="bowl hidden">
+                        <img src="assets/bowl.png" alt="Xốc đĩa">
+                    </div>
+                </div>
+                <div class="controls">
+                    <button id="roll-btn">Xốc</button>
+                    <button id="reset-btn">Đặt lại</button>
+                    <button id="mute-btn">🔇/🔊</button>
+                </div>
+            </div>
+        </main>
+        <div id="youtube-player" style="display: none;"></div>
+        <audio id="sfx-shake" src="assets/dice_shake.mp3"></audio>
+    </div>
+    <script src="https://www.youtube.com/iframe_api"></script>
+    <script src="script.js"></script>
+</body>
+
+</html>
