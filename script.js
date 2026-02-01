@@ -7,51 +7,162 @@ const mascots = [
     { id: 'nai', name: 'Nai', img: 'assets/nai.png' }
 ];
 
-let bets = {};
-let balance = 1000;
+// Determine Backend URL (Ask user to configure if needed)
+const BACKEND_URL = "http://localhost:3000";
+let socket;
+let myUserId = null;
+let isDealer = false;
 let isMuted = false;
+
+// DOM Elements
+const loginOverlay = document.getElementById('login-overlay');
+const gameApp = document.getElementById('game-app');
+const usernameInput = document.getElementById('username-input');
+const joinBtn = document.getElementById('join-btn');
+const dealerControls = document.getElementById('dealer-controls');
 const bgm = document.getElementById('bgm');
 const sfxShake = document.getElementById('sfx-shake');
 
+// --- Initialization ---
+
 document.addEventListener('DOMContentLoaded', () => {
-    initGame();
+    initUI();
 });
 
-function initGame() {
-    // Sanity check balance
-    if (isNaN(balance)) balance = 1000;
-
+function initUI() {
     renderBoard();
-    updateBalanceDisplay();
 
-    document.getElementById('roll-btn').addEventListener('click', () => {
-        startMusic();
-        rollDice();
+    // Login Event
+    joinBtn.addEventListener('click', () => {
+        const username = usernameInput.value.trim();
+        if (username) {
+            connectToGame(username);
+        } else {
+            alert("Vui lòng nhập tên!");
+        }
     });
-    document.getElementById('reset-btn').addEventListener('click', resetBets);
+
+    // Audio Controls
     document.getElementById('mute-btn').addEventListener('click', toggleMute);
 
-    // Unmute and play on first interaction (click or touch)
-    const unlockAudio = () => {
-        startMusic();
-        document.body.removeEventListener('click', unlockAudio);
-        document.body.removeEventListener('touchstart', unlockAudio);
-    };
+    // Dealer Controls
+    document.getElementById('roll-btn').addEventListener('click', requestRoll);
+    document.getElementById('reset-btn').addEventListener('click', requestReset);
 
-    document.body.addEventListener('click', unlockAudio);
-    document.body.addEventListener('touchstart', unlockAudio);
+    // Unlock Audio on interaction
+    document.body.addEventListener('click', unlockAudio, { once: true });
+    document.body.addEventListener('touchstart', unlockAudio, { once: true });
 }
 
-function startMusic() {
-    if (player && typeof player.playVideo === 'function') {
-        if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
-            player.playVideo();
+// --- Socket.io Logic ---
+
+function connectToGame(username) {
+    // 1. Initialize Socket
+    socket = io(BACKEND_URL);
+
+    // 2. Handle Connection
+    socket.on('connect', () => {
+        console.log("Connected to backend!");
+        // Login Request
+        socket.emit('join_game', { username: username });
+    });
+
+    // 3. Game Events
+    socket.on('state_update', (gameState) => {
+        renderGameState(gameState);
+    });
+
+    socket.on('shake_started', (data) => {
+        playShakeAnimation(data.duration || 2000);
+    });
+
+    socket.on('dice_result', (data) => {
+        displayResult(data.result);
+    });
+
+    socket.on('error', (err) => {
+        alert("Lỗi: " + err.message);
+    });
+
+    // Transition UI
+    loginOverlay.classList.add('hidden');
+    gameApp.classList.remove('hidden');
+    document.getElementById('player-name').textContent = username;
+}
+
+// --- Game Logic (Client Side) ---
+
+function placeBet(mascotId) {
+    if (!socket) return;
+    // Emit bet to server
+    // Note: We don't update UI immediately, we wait for state_update to confirm
+    socket.emit('place_bet', { mascotId: mascotId, amount: 10 });
+}
+
+function requestRoll() {
+    if (socket && isDealer) {
+        // Optimistic UI update for audio
+        startMusic();
+        socket.emit('request_roll');
+    }
+}
+
+function requestReset() {
+    if (socket && isDealer) {
+        socket.emit('reset_game');
+    }
+}
+
+// --- Rendering ---
+
+function renderGameState(state) {
+    // 1. Identify My User
+    // Assuming socket.id is the userId for simplicity, or server sends it back
+    // For this simple ver, we'll scan users list matching our socket.id
+    const me = state.users.find(u => u.id === socket.id);
+    if (me) {
+        document.getElementById('balance').textContent = me.balance;
+        updateDealerStatus(me.isDealer);
+        myUserId = me.id;
+    }
+
+    // 2. Render Bets
+    // Clear previous bets visually
+    document.querySelectorAll('.bet-amount').forEach(el => el.style.display = 'none');
+    document.querySelectorAll('.bet-item').forEach(el => el.classList.remove('selected'));
+
+    for (const [mascotId, userBets] of Object.entries(state.bets)) {
+        // Calculate total bet on this mascot (or just show my bet? Let's show Total / My Bet)
+        // For simplicity, showing Total Bet on the mascot
+        let total = 0;
+        let myBet = 0;
+
+        for (const [uid, amount] of Object.entries(userBets)) {
+            total += amount;
+            if (uid === myUserId) myBet += amount;
         }
 
-        if (!isMuted) {
-            player.unMute();
-            player.setVolume(50);
+        if (total > 0) {
+            const display = document.getElementById(`bet-${mascotId}`);
+            if (display) {
+                display.style.display = 'block';
+                display.textContent = `${total} (Của bạn: ${myBet})`;
+
+                // Highlight if I bet
+                if (myBet > 0) {
+                    document.querySelector(`.bet-item[data-id="${mascotId}"]`).classList.add('selected');
+                }
+            }
         }
+    }
+}
+
+function updateDealerStatus(amIDealer) {
+    isDealer = amIDealer;
+    if (isDealer) {
+        dealerControls.classList.remove('hidden');
+    } else {
+        dealerControls.classList.add('hidden');
     }
 }
 
@@ -80,141 +191,69 @@ function renderBoard() {
     });
 }
 
-function placeBet(mascotId) {
-    // Recovery for NaN
-    if (isNaN(balance)) {
-        balance = 1000;
-        updateBalanceDisplay();
-    }
-
-    if (balance < 10) {
-        alert("Bạn đã hết tiền!");
-        return;
-    }
-
-    balance -= 10;
-    bets[mascotId] = (bets[mascotId] || 0) + 10;
-
-    updateBalanceDisplay();
-    updateBetDisplay(mascotId);
-}
-
-function updateBetDisplay(mascotId) {
-    const display = document.getElementById(`bet-${mascotId}`);
-    const amount = bets[mascotId];
-
-    if (amount > 0) {
-        display.style.display = 'block';
-        display.textContent = amount;
-        document.querySelector(`.bet-item[data-id="${mascotId}"]`).classList.add('selected');
-    } else {
-        display.style.display = 'none';
-        document.querySelector(`.bet-item[data-id="${mascotId}"]`).classList.remove('selected');
-    }
-}
-
-function updateBalanceDisplay() {
-    // Ensure display is safe
-    const displayBalance = isNaN(balance) ? 0 : balance;
-    document.getElementById('balance').textContent = displayBalance;
-}
-
-function resetBets() {
-    for (const [id, amount] of Object.entries(bets)) {
-        if (!isNaN(amount)) {
-            balance += amount;
-        }
-    }
-    bets = {};
-    updateBalanceDisplay();
-    mascots.forEach(m => updateBetDisplay(m.id));
-}
-
-function rollDice() {
-    const result = [];
-    const rollBtn = document.getElementById('roll-btn');
+function playShakeAnimation(duration) {
     const displayContainer = document.getElementById('dice-container');
     const bowlContainer = document.getElementById('shaking-bowl');
 
-    rollBtn.disabled = true;
-
-    // Play shake sound
+    // Audio
     if (!isMuted && sfxShake) {
         sfxShake.currentTime = 0;
-        sfxShake.play().catch(e => console.error("SFX error", e));
+        sfxShake.play().catch(e => console.error(e));
     }
 
-    // Hide current dice/results
+    // Visuals
     displayContainer.innerHTML = '';
     displayContainer.style.display = 'none';
-
-    // Show and spin bowl
     bowlContainer.classList.add('visible');
     bowlContainer.querySelector('img').classList.add('spinning');
 
-    setTimeout(() => {
-        // Stop spinning and hide bowl
-        bowlContainer.querySelector('img').classList.remove('spinning');
-        bowlContainer.classList.remove('visible');
-        displayContainer.style.display = 'flex';
-
-        for (let i = 0; i < 3; i++) {
-            const randomIndex = Math.floor(Math.random() * 6);
-            result.push(mascots[randomIndex]);
-        }
-
-        displayResult(result);
-        calculateWinnings(result);
-
-        rollBtn.disabled = false;
-    }, 2000); // 2s delay
+    // Note: We don't stop strictly at duration, we wait for 'dice_result' event.
+    // But we can set a minimum spin time.
 }
 
-function displayResult(result) {
-    const container = document.getElementById('dice-container');
-    container.innerHTML = '';
+function displayResult(resultIds) {
+    const displayContainer = document.getElementById('dice-container');
+    const bowlContainer = document.getElementById('shaking-bowl');
 
-    result.forEach(item => {
-        const die = document.createElement('div');
-        die.className = 'dice';
-        const img = document.createElement('img');
-        img.src = item.img;
-        die.appendChild(img);
-        container.appendChild(die);
+    // Stop Animation
+    bowlContainer.querySelector('img').classList.remove('spinning');
+    bowlContainer.classList.remove('visible');
+    displayContainer.style.display = 'flex';
+
+    displayContainer.innerHTML = '';
+
+    resultIds.forEach(id => {
+        const mascot = mascots.find(m => m.id === id);
+        if (mascot) {
+            const die = document.createElement('div');
+            die.className = 'dice';
+            const img = document.createElement('img');
+            img.src = mascot.img;
+            die.appendChild(img);
+            displayContainer.appendChild(die);
+        }
     });
 }
 
-function calculateWinnings(result) {
-    let winnings = 0;
-    const resultIds = result.map(m => m.id);
-
-    for (const [betId, betAmount] of Object.entries(bets)) {
-        const count = resultIds.filter(id => id === betId).length;
-
-        if (count > 0 && !isNaN(betAmount)) {
-            winnings += betAmount + (betAmount * count);
-        }
+// --- Audio Utils ---
+function unlockAudio() {
+    if (!isMuted && bgm) {
+        bgm.play().catch(e => console.log("BGM Autoplay prevented"));
     }
+}
 
-    if (winnings > 0) {
-        if (isNaN(balance)) balance = 0;
-        balance += winnings;
+function startMusic() {
+    if (!isMuted && bgm && bgm.paused) {
+        bgm.play().catch(e => console.log(e));
     }
-
-    bets = {};
-    mascots.forEach(m => updateBetDisplay(m.id));
-    updateBalanceDisplay();
 }
 
 function toggleMute() {
     isMuted = !isMuted;
-
     if (bgm) bgm.muted = isMuted;
     if (sfxShake) sfxShake.muted = isMuted;
 
-    if (!isMuted) {
-        startMusic();
-    }
+    if (!isMuted) startMusic();
 
     document.getElementById('mute-btn').textContent = isMuted ? '🔇' : '🔊';
 }
