@@ -43,15 +43,14 @@ function initGame() {
 }
 
 function startMusic() {
-    if (player && typeof player.playVideo === 'function') {
-        if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
-            player.playVideo();
-        }
+    if (!bgm) return;
 
-        if (!isMuted) {
-            player.unMute();
-            player.setVolume(50);
-        }
+    bgm.muted = isMuted;
+    if (isMuted) return;
+
+    bgm.volume = 0.5;
+    if (bgm.paused) {
+        bgm.play().catch(() => {});
     }
 }
 
